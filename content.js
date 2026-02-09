@@ -170,12 +170,20 @@
     }
     const s = normalizeSymbol(symbol);
     const p = parseFloat(price);
+    const currentPrice = extractCurrentPrice();
+    let condition = 'touch'; // Default fallback
+
+    if (currentPrice && !isNaN(currentPrice)) {
+       if (p > currentPrice) condition = 'gte'; // Target is ABOVE current -> Trigger if price >= Target
+       else condition = 'lte';                // Target is BELOW current -> Trigger if price <= Target
+    }
+
     chrome.storage.local.get('alarms', ({ alarms }) => {
       if (!chrome.runtime?.id) return;
       const arr = alarms || [];
-      arr.push({ symbol: s, type: 'touch', price: p, timestamp: Date.now() });
+      arr.push({ symbol: s, type: condition, price: p, timestamp: Date.now() });
       chrome.storage.local.set({ alarms: arr }, () => {
-        showGlobalToast(`Alert set for ${s} at ${p}`, "alert");
+        showGlobalToast(`Alert set for ${s} at ${p} (${condition === 'gte' ? '≥' : '≤'})`, "alert");
       });
     });
   }
@@ -573,12 +581,39 @@
         const p = parseFloat(dialog.querySelector('#alarm-price').value);
         if(!s || !p || p<=0) return alert('Invalid input');
         
+        const currentPrice = extractCurrentPrice();
+        let condition = 'touch'; 
+
+        // If s matches current page symbol, we can use currentPrice. 
+        // If user typed a DIFFERENT symbol, we can't know current price easily without fetching.
+        // For simplicity, if symbol matches, we infer direction. 
+        // If not, we might default to 'touch' or try to guess.
+        // IMPROVEMENT: We will assume user is setting for current symbol mostly.
+        // If symbol matches current page:
+        if (s === normalizeSymbol(extractCurrentSymbol())) {
+             if (currentPrice && !isNaN(currentPrice)) {
+                 if (p > currentPrice) condition = 'gte';
+                 else condition = 'lte';
+             }
+        } else {
+             // Fallback: we could fetch price, but for now let's leave as 'touch' 
+             // or maybe we should just allow 'touch' to mean "exact match" which was the old behavior
+             // BUT user wants gap logic. 
+             // If we can't know direction, we can't support gap logic safely without fetching.
+             // Let's rely on background to fetch if needed? No, background just checks.
+             // Let's stick to 'touch' if different symbol for now, or maybe prompt user? 
+             // Actually, for this extension, usually people set alerts on what they see.
+             // If they type a different symbol, 'touch' (approx match) is the safest default behavior 
+             // unless we want to do a fetch here. 
+             // Let's stick to the behavior in saveDirectAlert but only if on same symbol.
+        }
+
         chrome.storage.local.get('alarms', ({ alarms }) => {
           const arr = alarms || [];
-          arr.push({ symbol: s, type: 'touch', price: p, timestamp: Date.now() });
+          arr.push({ symbol: s, type: condition, price: p, timestamp: Date.now() });
           chrome.storage.local.set({ alarms: arr }, () => { 
             closeDialog(); 
-            showGlobalToast(`Alert set for ${s}`, "alert"); 
+            showGlobalToast(`Alert set for ${s} (${condition === 'gte' ? '≥' : (condition==='lte'?'≤':'≈')})`, "alert"); 
           });
         });
       } catch (e) {

@@ -183,8 +183,23 @@ async function checkAlarms() {
     const target = parseFloat(alarm.price);
     if (isNaN(current) || current <= 0) { remainingAlarms.push(alarm); return; }
     
-    const tolerance = Math.max(target * 0.001, 0.01);
-    if (Math.abs(current - target) <= tolerance) {
+    let triggered = false;
+
+    if (alarm.type === 'gte') {
+        // Trigger if Price >= Target
+        if (current >= target) triggered = true;
+    } 
+    else if (alarm.type === 'lte') {
+        // Trigger if Price <= Target
+        if (current <= target) triggered = true;
+    } 
+    else {
+        // Legacy "Touch" / Approx logic
+        const tolerance = Math.max(target * 0.001, 0.01);
+        if (Math.abs(current - target) <= tolerance) triggered = true;
+    }
+
+    if (triggered) {
       triggeredAlarms.push({ ...alarm, currentPrice: current, triggeredAt: Date.now() });
     } else {
       remainingAlarms.push(alarm);
